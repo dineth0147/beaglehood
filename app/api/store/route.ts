@@ -12,7 +12,6 @@ type Row={id:string;kind:string;owner:string;subject:string;body:string;created:
 function safeParse(raw:string):Record<string,any>{try{const v=JSON.parse(raw);return v&&typeof v==='object'?v:{}}catch{return {}}}
 const values=(rows:Row[])=>rows.map(r=>({...safeParse(r.body),id:r.id,owner:r.owner,kind:r.kind,subject:r.subject,created:r.created}));
 const ALLOWED_STATUSES=['Order Placed','Processing','Dispatched','Delivered'] as const;
-const PROMO_CODES=['BEAGLE','BEAGLEHOOD','DOG'];
 
 async function admin(id:string,email?:string){
  if(!id)return false;
@@ -24,7 +23,7 @@ async function admin(id:string,email?:string){
 async function rows(sql:string,...args:string[]){return (await db().prepare(sql).bind(...args).all<Row>()).results}
 
 function sanitizeCustomerOrders(orders:Record<string,any>[]){
- return orders.map(o=>({
+ return orders.map(({whopCheckoutId:_c,whopPaymentId:_p,...o})=>({
   ...o,
   items:Array.isArray(o.items)?o.items.map(({aliexpressUrl:_a,...item}:Record<string,any>)=>item):[]
  }));
@@ -87,36 +86,7 @@ export async function POST(req:Request){
   await save('address:'+owner,kind,String(b.text||'').trim().slice(0,650));
  }
  else if(kind==='order'){
-  if(!Array.isArray(b.items)||!b.items.length||b.items.length>60)return fail('Your bag is empty or too large.');
-  const items=[];
-  for(const row of b.items){
-   const p=products.find(p=>p.id===row.id);
-   if(!p||!p.variant.includes(row.variant)||!Number.isInteger(row.qty)||row.qty<1||row.qty>20)return fail('Check the items in your bag.');
-   items.push({name:p.name,variant:row.variant,qty:row.qty,price:p.price,photo:p.photo});
-  }
-  if(!/^[a-z0-9-]{36}$/.test(b.key))return fail('Reload checkout and try again.');
-  if(!b.shipping||typeof b.shipping!=='object')return fail('Please provide shipping details.');
-  const s=b.shipping;
-  const fullName=String(s.fullName||'').trim().slice(0,100);
-  const phone=String(s.phone||'').trim().slice(0,30);
-  const country=String(s.country||'').trim().slice(0,80);
-  const county=String(s.county||'').trim().slice(0,80);
-  const city=String(s.city||'').trim().slice(0,80);
-  const address=String(s.address||'').trim().slice(0,200);
-  const zip=String(s.zip||'').trim().slice(0,30);
-  const note=String(s.note||'').trim().slice(0,300);
-  const paymentMethod=String(s.paymentMethod||'Credit or Debit Card').trim().slice(0,50);
-  if(!fullName||!phone||!address||!city||!country||!zip)return fail('Complete all required shipping fields.');
-  const shipping={fullName,phone,country,county,city,address,zip,paymentMethod,note};
-  const subtotal=items.reduce((n,i)=>n+i.qty*i.price,0);
-  const coupon=String(b.coupon||'').trim().toUpperCase();
-  const discount=PROMO_CODES.includes(coupon)?Math.min(5,subtotal):0;
-  const total=Math.max(0,Number((subtotal-discount).toFixed(2)));
-  const bytes=crypto.getRandomValues(new Uint32Array(1))[0];
-  const orderRef='BH-'+String(100000+(bytes%900000));
-  const now=Date.now();
-  const orderData={orderRef,customerEmail:u.email||'',items,subtotal,discount,total,coupon:discount>0?coupon:'',status:'Order Placed',stage:1,trackingNumber:'',carrier:'BeagleHood Standard Delivery',shipping,created:now};
-  await db().prepare("INSERT OR IGNORE INTO entries VALUES (?,'order',?,'',?,?)").bind('order:'+owner+':'+b.key,owner,JSON.stringify(orderData),now).run();
+  return fail('Orders must be completed through Whop checkout.');
  }
  else if(kind==='order-status'){
   if(!await admin(owner,u.email))return response({error:'Administrator access required.'},403);
@@ -124,6 +94,7 @@ export async function POST(req:Request){
   const row=await db().prepare("SELECT body FROM entries WHERE id=? AND kind='order'").bind(orderId).first<{body:string}>();
   if(!row)return fail('Order not found.');
   const order=safeParse(row.body);
+  if(order.paymentStatus==='pending'||order.paymentStatus==='failed')return fail('Wait until customer Whop payment succeeds before updating shipping status.');
   const status=String(b.status||order.status||'Order Placed');
   if(!ALLOWED_STATUSES.includes(status as any))return fail('Invalid order status.');
   const stage=ALLOWED_STATUSES.indexOf(status as any)+1;

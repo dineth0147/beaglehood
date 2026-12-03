@@ -21,9 +21,9 @@ const pages:Record<string,[string,string]>={
  '/privacy':['Privacy','Learn how BeagleHood handles account details, orders and community posts.'],
  '/account':['My account','Manage your BeagleHood account.'],'/admin':['Store dashboard','Manage BeagleHood.'],
  '/login':['Sign in | BeagleHood','Sign in to your BeagleHood account with Google.'],
- '/cart':['Shopping bag','Review your bag.'],'/checkout':['Checkout','Complete your BeagleHood order.']
+ '/cart':['Shopping bag','Review your bag.'],'/checkout':['Checkout','Complete your BeagleHood order.'],'/checkout/return':['Payment verification','Verify your BeagleHood payment status.']
 };
-export const publicPaths=Object.keys(pages).filter(p=>!['/account','/admin','/cart','/checkout','/login'].includes(p));
+export const publicPaths=Object.keys(pages).filter(p=>!['/account','/admin','/cart','/checkout','/checkout/return','/login'].includes(p));
 type Query=Record<string,string|string[]|undefined>;
 export type RouteProps={params:Promise<{path?:string[]}>;searchParams:Promise<Query>};
 const catalog=cache(readCatalog),story=cache(readStory),stories=cache(listStories);

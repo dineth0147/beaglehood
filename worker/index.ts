@@ -36,7 +36,7 @@ const worker = {
     if (url.protocol === "https:") {
       response.headers.set("Strict-Transport-Security","max-age=31536000; includeSubDomains");
     }
-    if(/^\/(api\/store|admin|account|checkout|cart|login)(\/|$)/.test(url.pathname)){
+    if(/^\/(api\/store|api\/whop|api\/webhooks|admin|account|checkout|cart|login)(\/|$)/.test(url.pathname)){
       response.headers.set("Cache-Control","private, no-store");
       response.headers.set("X-Robots-Tag","noindex");
     }
