@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import { readInput } from '@/app/api/store/limits';
-import { getWhopConfig, retrieveWhopPayment } from '@/app/whop';
+import { findPaidPaymentForOrder, getWhopConfig, retrieveWhopPayment, type WhopPayment } from '@/app/whop';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,11 +45,12 @@ export async function POST(req: Request) {
     return response({ ok: true, paid: true, orderRef: order.orderRef });
   }
 
-  if (!paymentId || !/^pay_[a-zA-Z0-9]+$/.test(paymentId)) {
-    return response({ ok: true, paid: false, status: order.paymentStatus || 'pending', orderRef: order.orderRef });
+  let payment: WhopPayment | null = null;
+  if (paymentId && /^pay_[a-zA-Z0-9]+$/.test(paymentId)) {
+    payment = await retrieveWhopPayment(paymentId);
+  } else {
+    payment = await findPaidPaymentForOrder(orderId, order.whopCheckoutId);
   }
-
-  const payment = await retrieveWhopPayment(paymentId);
   if (!payment) {
     return response({ ok: true, paid: false, status: 'pending', orderRef: order.orderRef });
   }

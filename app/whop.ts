@@ -1,11 +1,23 @@
 import { env } from 'cloudflare:workers';
 
-const WHOP_API_BASE = 'https://api.whop.com/api/v1';
 const WHOP_API_VERSION_DATE = '2026-11-04-1';
+
+export type WhopPayment = {
+  id: string;
+  status: string;
+  account_id?: string | null;
+  checkout_configuration_id?: string | null;
+  payment_method_type?: string | null;
+  metadata?: Record<string, string> | null;
+};
 
 export function getWhopConfig() {
   const e = env as Record<string, any>;
+  const mode = String(e?.WHOP_ENVIRONMENT || process.env.WHOP_ENVIRONMENT || 'production').trim().toLowerCase();
+  const apiBase = mode === 'sandbox' ? 'https://sandbox-api.whop.com/api/v1' : 'https://api.whop.com/api/v1';
   return {
+    mode: mode === 'sandbox' ? 'sandbox' : 'production',
+    apiBase,
     apiKey: String(e?.WHOP_API_KEY || process.env.WHOP_API_KEY || '').trim(),
     webhookSecret: String(e?.WHOP_WEBHOOK_SECRET || process.env.WHOP_WEBHOOK_SECRET || '').trim(),
     companyId: String(e?.WHOP_COMPANY_ID || process.env.WHOP_COMPANY_ID || 'biz_rNmgc6LpKa6k9W').trim(),
@@ -20,18 +32,19 @@ export async function createWhopCheckout(opts: {
   redirectUrl: string;
   customerEmail?: string;
 }) {
-  const { apiKey, companyId, productId } = getWhopConfig();
+  const { apiBase, apiKey, companyId, productId } = getWhopConfig();
   if (!apiKey) {
     throw new Error('Whop API key is not configured.');
   }
 
-  const res = await fetch(`${WHOP_API_BASE}/checkout_configurations`, {
+  const exactTotal = Number(opts.total.toFixed(2));
+  const res = await fetch(`${apiBase}/checkout_configurations`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Api-Version-Date': WHOP_API_VERSION_DATE,
       'Content-Type': 'application/json',
-      'Idempotency-Key': `${opts.orderRef}-${Math.round(opts.total * 100)}`,
+      'Idempotency-Key': `${opts.orderRef}-${Math.round(exactTotal * 100)}`,
     },
     body: JSON.stringify({
       account_id: companyId,
@@ -45,7 +58,7 @@ export async function createWhopCheckout(opts: {
         product_id: productId,
         title: `BeagleHood Order #${opts.orderRef}`,
         billing_type: 'one_time',
-        initial_price: opts.total,
+        initial_price: exactTotal,
         currency: 'usd',
       },
     }),
@@ -72,13 +85,13 @@ export async function createWhopCheckout(opts: {
   };
 }
 
-export async function retrieveWhopPayment(paymentId: string) {
-  const { apiKey } = getWhopConfig();
+export async function retrieveWhopPayment(paymentId: string): Promise<WhopPayment | null> {
+  const { apiBase, apiKey } = getWhopConfig();
   if (!apiKey) {
     throw new Error('Whop API key is not configured.');
   }
 
-  const res = await fetch(`${WHOP_API_BASE}/payments/${encodeURIComponent(paymentId)}`, {
+  const res = await fetch(`${apiBase}/payments/${encodeURIComponent(paymentId)}`, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Api-Version-Date': WHOP_API_VERSION_DATE,
@@ -89,14 +102,37 @@ export async function retrieveWhopPayment(paymentId: string) {
     return null;
   }
 
-  return (await res.json()) as {
-    id: string;
-    status: string;
-    account_id?: string | null;
-    checkout_configuration_id?: string | null;
-    payment_method_type?: string | null;
-    metadata?: Record<string, string> | null;
-  };
+  return (await res.json()) as WhopPayment;
+}
+
+export async function findPaidPaymentForOrder(
+  orderId: string,
+  whopCheckoutId?: string
+): Promise<WhopPayment | null> {
+  const { apiBase, apiKey, companyId } = getWhopConfig();
+  if (!apiKey || !companyId) return null;
+
+  const res = await fetch(
+    `${apiBase}/payments?account_id=${encodeURIComponent(companyId)}&status=paid&first=20`,
+    {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Api-Version-Date': WHOP_API_VERSION_DATE,
+      },
+    }
+  );
+
+  if (!res.ok) return null;
+  const json = (await res.json()) as { data?: WhopPayment[] };
+  const list = Array.isArray(json.data) ? json.data : [];
+  return (
+    list.find(
+      (p) =>
+        p.status === 'paid' &&
+        (p.metadata?.orderId === orderId ||
+          (whopCheckoutId && p.checkout_configuration_id === whopCheckoutId))
+    ) || null
+  );
 }
 
 function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
