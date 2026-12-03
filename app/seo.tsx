@@ -1,12 +1,12 @@
 import {cache} from 'react';
 import {notFound} from 'next/navigation';
 import type {Metadata} from 'next';
-import {readCatalog} from './catalog';
+import {readCatalog,stripPrivateProductFields} from './catalog';
 import {listStories,readStory} from './journal';
 import {firstArticle} from './data';
 import Store from './store';
 
-export const origin='https://beaglehood-dog-shop.headyherring2.chatgpt.site';
+export const origin='https://beaglehood.beaglehood.workers.dev';
 export const categories=['Toys','Feeding','Walks','Grapes & Lucy'];
 const pages:Record<string,[string,string]>={
  '/':['BeagleHood | Dog goods & everyday stories','Explore everyday dog essentials, Grapes & Lucy merchandise and stories from the BeagleHood Dog Journal.'],
@@ -15,22 +15,23 @@ const pages:Record<string,[string,string]>={
  '/journal':['Dog Journal','Read original BeagleHood stories about walks, beagle life and everyday adventures with dogs.'],
  '/about':['About BeagleHood','Meet the dog-loving community inspired by Grapes and Lucy.'],
  '/contact':['Contact BeagleHood','Send the BeagleHood team a question about the shop or Dog Journal.'],
- '/faq':['Frequently asked questions','Find answers about the BeagleHood shop and preview orders.'],
+ '/faq':['Frequently asked questions','Find answers about the BeagleHood shop and orders.'],
  '/shipping':['Shipping information','Find the current shipping status for BeagleHood orders.'],
  '/returns':['Returns information','Read about returns and how to contact BeagleHood about an order.'],
  '/privacy':['Privacy','Learn how BeagleHood handles account details, orders and community posts.'],
  '/account':['My account','Manage your BeagleHood account.'],'/admin':['Store dashboard','Manage BeagleHood.'],
  '/login':['Sign in | BeagleHood','Sign in to your BeagleHood account with Google.'],
- '/cart':['Shopping bag','Review your bag.'],'/checkout':['Preview checkout','Review your preview order.']
+ '/cart':['Shopping bag','Review your bag.'],'/checkout':['Checkout','Complete your BeagleHood order.']
 };
-export const publicPaths=Object.keys(pages).filter(p=>!['/account','/admin','/cart','/checkout'].includes(p));
+export const publicPaths=Object.keys(pages).filter(p=>!['/account','/admin','/cart','/checkout','/login'].includes(p));
 type Query=Record<string,string|string[]|undefined>;
 export type RouteProps={params:Promise<{path?:string[]}>;searchParams:Promise<Query>};
 const catalog=cache(readCatalog),story=cache(readStory),stories=cache(listStories);
 async function resolve(props:RouteProps){
  const segments=(await props.params)?.path||[],path='/'+segments.join('/'),query=await props.searchParams||{};
  const {products}=await catalog();
- const product=segments.length===2&&segments[0]==='product'?products.find(p=>p.id===segments[1]):undefined;
+ const safeProducts=stripPrivateProductFields(products);
+ const product=segments.length===2&&segments[0]==='product'?safeProducts.find(p=>p.id===segments[1]):undefined;
  const article=segments.length===2&&segments[0]==='article'?await story(segments[1]):undefined;
  if(!pages[path]&&!product&&!article)notFound();
  const category=path==='/shop'&&typeof query.category==='string'&&categories.includes(query.category)?query.category:'';
@@ -39,7 +40,7 @@ async function resolve(props:RouteProps){
  const photo=new URL(product?.photo||article?.photo||'/photos/hero.jpg',origin).href;
  const privatePage=!publicPaths.includes(path)&&!product&&!article;
  const filtered=Object.keys(query).some(k=>k==='q'||(k==='category'&&!category));
- return {path,query,url,products,product,article,heading,description,photo,noindex:privatePage||filtered};
+ return {path,query,url,products:safeProducts,product,article,heading,description,photo,noindex:privatePage||filtered};
 }
 export async function routeMetadata(props:RouteProps):Promise<Metadata>{
  const r=await resolve(props),title=r.path==='/'?r.heading:r.heading+' | BeagleHood';

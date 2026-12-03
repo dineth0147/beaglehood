@@ -16,27 +16,56 @@ const SESSION_COOKIE_NAME = "bh_session";
 function parseCookie(cookieHeader: string | null, name: string): string | null {
   if (!cookieHeader) return null;
   const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
-  return match ? decodeURIComponent(match[1]) : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+export function getAdminEmails(): string[] {
+  const raw =
+    (env as Record<string, any>)?.ADMIN_EMAILS ||
+    process.env.ADMIN_EMAILS ||
+    "dinethsachinthagamayt2@gmail.com,dinethsachinthagamareal@gmail.com";
+  return String(raw)
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function safeRedirectPath(raw: string | null | undefined, fallback = "/"): string {
+  if (!raw || typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://beaglehood.local");
+    if (parsed.origin !== "https://beaglehood.local") return fallback;
+    return parsed.pathname + parsed.search + parsed.hash;
+  } catch {
+    return fallback;
+  }
 }
 
 export async function getAuthUser(req?: Request): Promise<AuthUser | null> {
   let cookieHeader: string | null = null;
-  let requestHeaders: Headers | null = null;
 
   if (req) {
     cookieHeader = req.headers.get("cookie");
   } else {
     try {
-      requestHeaders = await headers();
+      const requestHeaders = await headers();
       cookieHeader = requestHeaders.get("cookie");
     } catch {
       // Outside request context
     }
   }
 
-  // 1. Check for custom BeagleHood session cookie
   const sessionToken = parseCookie(cookieHeader, SESSION_COOKIE_NAME);
-  if (sessionToken && env.DB) {
+  if (sessionToken && /^[a-f0-9-]{36}$/i.test(sessionToken) && env.DB) {
     try {
       const row = await env.DB.prepare(
         "SELECT body, created FROM entries WHERE id = ? AND kind = 'session'"
@@ -46,57 +75,36 @@ export async function getAuthUser(req?: Request): Promise<AuthUser | null> {
 
       if (row && Date.now() - row.created < 30 * 86400 * 1000) {
         const data = JSON.parse(row.body);
-        const adminCheck = await env.DB.prepare(
-          "SELECT 1 FROM entries WHERE (id = 'shop-admin' OR kind = 'admin') AND owner = ?"
-        )
-          .bind(data.userId)
-          .first();
+        if (!data || typeof data.userId !== "string" || data.provider === "demo") {
+          return null;
+        }
 
-        const adminList = (process.env.ADMIN_EMAILS || 'dinethsachinthagamayt2@gmail.com,dinethsachinthagamareal@gmail.com')
-          .split(',')
-          .map((e: string) => e.trim().toLowerCase());
-        const isEmailAdmin = !!(data.email && adminList.includes(data.email.toLowerCase()));
+        const adminList = getAdminEmails();
+        const isEmailAdmin = !!(
+          data.email && adminList.includes(String(data.email).toLowerCase())
+        );
+
+        const adminCheck =
+          !isEmailAdmin && String(data.userId).startsWith("google:")
+            ? await env.DB.prepare(
+                "SELECT 1 FROM entries WHERE kind = 'admin' AND owner = ?"
+              )
+                .bind(data.userId)
+                .first()
+            : null;
 
         return {
           userId: data.userId,
           displayName: data.displayName || data.name || data.email,
           email: data.email,
           fullName: data.fullName || data.name || null,
-          photo: data.photo || null,
+          photo: data.photo || undefined,
           provider: data.provider || "google",
           isAdmin: isEmailAdmin || !!adminCheck,
         };
       }
     } catch (e) {
       console.error("Session lookup error:", e);
-    }
-  }
-
-  // 2. Fallback to ChatGPT SIWC headers or dev loopback identity
-  const reqH = requestHeaders || (req ? req.headers : null);
-  if (reqH) {
-    const oaiUserId = reqH.get("oai-authenticated-user-id");
-    const oaiEmail = reqH.get("oai-authenticated-user-email");
-    if (oaiUserId && oaiEmail) {
-      const encodedName = reqH.get("oai-authenticated-user-full-name");
-      const name = encodedName ? decodeURIComponent(encodedName) : null;
-      let isAdmin = false;
-      if (env.DB) {
-        const check = await env.DB.prepare(
-          "SELECT 1 FROM entries WHERE id = 'shop-admin' AND owner = ?"
-        )
-          .bind(oaiUserId)
-          .first();
-        isAdmin = !!check;
-      }
-      return {
-        userId: oaiUserId,
-        displayName: name || oaiEmail,
-        email: oaiEmail,
-        fullName: name,
-        provider: "chatgpt",
-        isAdmin,
-      };
     }
   }
 
@@ -162,7 +170,7 @@ export async function createSession(
         .prepare(
           "INSERT OR REPLACE INTO entries (id, kind, owner, subject, body, created) VALUES (?, 'admin', ?, '', '{}', ?)"
         )
-        .bind('admin:' + user.userId, user.userId, now)
+        .bind("admin:" + user.userId, user.userId, now)
     );
   }
 

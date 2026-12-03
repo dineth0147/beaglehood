@@ -25,10 +25,18 @@ const worker = {
     }
     const result=await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
     const response=new Response(result.body,result);
+    const url = new URL(request.url);
     response.headers.set("X-Content-Type-Options","nosniff");
+    response.headers.set("X-Frame-Options","DENY");
     response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");
     response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");
-    if(/^\/(api\/store|admin|account|checkout|cart)(\/|$)/.test(new URL(request.url).pathname)){
+    if (!response.headers.has("Content-Security-Policy")) {
+      response.headers.set("Content-Security-Policy","frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
+    }
+    if (url.protocol === "https:") {
+      response.headers.set("Strict-Transport-Security","max-age=31536000; includeSubDomains");
+    }
+    if(/^\/(api\/store|admin|account|checkout|cart|login)(\/|$)/.test(url.pathname)){
       response.headers.set("Cache-Control","private, no-store");
       response.headers.set("X-Robots-Tag","noindex");
     }
