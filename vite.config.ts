@@ -18,6 +18,10 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const localBindingConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  routes: [
+    { pattern: "beaglehood.com", custom_domain: true },
+    { pattern: "www.beaglehood.com", custom_domain: true },
+  ],
   d1_databases: d1
     ? [
         {

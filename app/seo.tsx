@@ -6,7 +6,7 @@ import {listStories,readStory} from './journal';
 import {firstArticle} from './data';
 import Store from './store';
 
-export const origin='https://beaglehood.beaglehood.workers.dev';
+export const origin='https://beaglehood.com';
 export const categories=['Toys','Feeding','Walks','Grapes & Lucy'];
 const pages:Record<string,[string,string]>={
  '/':['BeagleHood | Dog goods & everyday stories','Explore everyday dog essentials, Grapes & Lucy merchandise and stories from the BeagleHood Dog Journal.'],

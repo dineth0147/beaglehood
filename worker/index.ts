@@ -23,9 +23,20 @@ const worker = {
         },
       };
     }
+    const reqUrl = new URL(request.url);
+    if (
+      (reqUrl.hostname === "www.beaglehood.com" || reqUrl.hostname === "beaglehood.beaglehood.workers.dev") &&
+      !reqUrl.pathname.startsWith("/api/webhooks/")
+    ) {
+      const target = new URL(request.url);
+      target.protocol = "https:";
+      target.hostname = "beaglehood.com";
+      target.port = "";
+      return Response.redirect(target.toString(), 301);
+    }
     const result=await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
     const response=new Response(result.body,result);
-    const url = new URL(request.url);
+    const url = reqUrl;
     response.headers.set("X-Content-Type-Options","nosniff");
     response.headers.set("X-Frame-Options","DENY");
     response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");
